@@ -141,6 +141,61 @@ class DealsIntakeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.post()).status, 503)
         self.bot.send_message.assert_not_awaited()
 
+    async def test_public_channel_requires_configuration_and_posting_rights(self):
+        self.batch.update(channel_id="-1002184399240", dry_run=True)
+        self.assertEqual((await self.post()).status, 503)
+        with patch.dict(os.environ, {"EDITORIAL_PUBLIC_CHANNEL_ID": self.batch["channel_id"]}):
+            result = await (await self.post()).json()
+            self.assertEqual(result["state"], "validated_not_sent")
+            path = self.intake.BASE + "/status"
+            response = await self.client.get(path + "?channel_id=" + self.batch["channel_id"],
+                headers=self.headers("GET", path))
+            self.assertEqual((await response.json())["chat_id"], self.batch["channel_id"])
+            self.bot.get_chat_member.return_value.can_post_messages = False
+            self.assertEqual((await self.post()).status, 503)
+        self.bot.send_message.assert_not_awaited()
+        self.bot.send_photo.assert_not_awaited()
+
+    async def test_public_and_private_receipts_and_conflicts_are_independent(self):
+        with patch.dict(os.environ, {"EDITORIAL_PUBLIC_CHANNEL_ID": "-1002184399240"}):
+            self.assertTrue((await (await self.post()).json())["ok"])
+            self.batch["channel_id"] = "-1002184399240"
+            self.batch["posts"][0]["html"] = "<b>Public edition</b>"
+            self.bot.send_message.return_value.message_id = 202
+            self.assertEqual((await (await self.post()).json())["sent"], 1)
+            self.assertEqual((await (await self.post()).json())["skipped"], 1)
+            self.assertEqual(self.bot.send_message.await_count, 2)
+            pid = self.batch["posts"][0]["id"]
+            private = await self.editorial.read_receipts(pid, self.cid)
+            public = await self.editorial.read_receipts(pid, self.batch["channel_id"])
+            self.assertEqual(private[0]["message_id"], 101)
+            self.assertEqual(public[0]["message_id"], 202)
+            self.batch["posts"][0]["html"] = "conflict"
+            self.assertEqual((await self.post()).status, 400)
+            self.batch["channel_id"] = "-1009999999999"
+            self.batch["posts"][0]["id"] += "-other"
+            self.assertEqual((await self.post()).status, 503)
+
+    async def test_private_receipt_cannot_authorize_public_edits_or_pins(self):
+        await self.post()
+        with patch.dict(os.environ, {"EDITORIAL_PUBLIC_CHANNEL_ID": "-1002184399240"}):
+            payload = {"channel_id": "-1002184399240", "checked_at": self.batch["checked_at"],
+                "updates": [{"id": self.batch["posts"][0]["id"],
+                    "buttons": self.batch["posts"][0]["buttons"]}], "dry_run": True}
+            self.assertEqual((await self.correct(payload)).status, 409)
+            pin = {"channel_id": payload["channel_id"], "id": payload["updates"][0]["id"], "dry_run": True}
+            body = json.dumps(pin).encode()
+            path = self.intake.BASE + "/pin"
+            response = await self.client.post(path, data=body, headers=self.headers("POST", path, body))
+            self.assertEqual(response.status, 409)
+            self.batch["channel_id"] = payload["channel_id"]
+            await self.post()
+            self.assertEqual((await self.correct(payload)).status, 200)
+            response = await self.client.post(path, data=body, headers=self.headers("POST", path, body))
+            self.assertEqual((await response.json())["state"], "validated_not_pinned")
+        self.bot.edit_message_reply_markup.assert_not_awaited()
+        self.bot.pin_chat_message.assert_not_awaited()
+
     async def test_photo_text_receipts_and_restart_dedup(self):
         photo = dict(self.batch["posts"][0], id=self.batch["posts"][0]["id"] + "-photo",
             photo_url="https://example.com/item.jpg")
@@ -262,3 +317,4 @@ class DealsIntakeTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+

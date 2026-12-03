@@ -1,4 +1,4 @@
-"""Private editorial batch delivery for the configured Vygodno NL channel.
+"""Editorial batch delivery for explicitly configured Telegram channels.
 No payment changes, separate bot, new server or public storage of editorial copy.
 """
 from __future__ import annotations
@@ -27,6 +27,20 @@ router = Router(name="deals_editorial")
 _lock = asyncio.Lock()
 MAX_BYTES = 65000
 MAX_POSTS = 15
+
+async def authorized_channels():
+    """Allow the private bridge target and one explicitly configured public channel."""
+    settings = await wp_call("bridge-secret")
+    candidates = [str((settings or {}).get("chat", "")),
+                  os.getenv("EDITORIAL_PUBLIC_CHANNEL_ID", "").strip()]
+    return {cid for cid in candidates if re.fullmatch(r"-100\d{7,15}", cid)}
+
+def receipt_prefix(channel_id=None):
+    # Retain legacy private receipts and isolate public deduplication/edits/pins.
+    public = os.getenv("EDITORIAL_PUBLIC_CHANNEL_ID", "").strip()
+    if public and str(channel_id) == public:
+        return f"channel_editorial:{public}:"
+    return "deals_editorial:"
 
 def parse_batch(raw):
     if not isinstance(raw, str) or len(raw.encode("utf-8")) > MAX_BYTES:
@@ -67,9 +81,9 @@ def parse_batch(raw):
             raise ValueError("timezone required")
     return obj
 
-async def release_claim(pid):
+async def release_claim(pid, channel_id=None):
     async with get_session() as session:
-        row = await session.get(Meta, "deals_editorial:" + pid)
+        row = await session.get(Meta, receipt_prefix(channel_id) + pid)
         if row and (row.value == "claimed" or row.value.startswith("claimed:")):
             await session.delete(row)
             await session.commit()
@@ -84,23 +98,24 @@ def receipt(pid, value):
         return {"id": pid, "state": "sent", "message_id": int(parts[1])}
     return {"id": pid, "state": "delivery_unknown"}
 
-async def read_receipts(prefix):
+async def read_receipts(prefix, channel_id=None):
+    namespace = receipt_prefix(channel_id)
     async with get_session() as session:
         rows = (await session.scalars(select(Meta).where(
-            Meta.key.startswith("deals_editorial:" + prefix)).limit(100))).all()
-        return [receipt(row.key.removeprefix("deals_editorial:"), row.value) for row in rows]
+            Meta.key.startswith(namespace + prefix)).limit(100))).all()
+        return [receipt(row.key.removeprefix(namespace), row.value) for row in rows]
 
-async def verify_existing_posts(posts):
+async def verify_existing_posts(posts, channel_id=None):
     # Reject changed content under an existing id before sending any part of a batch.
     async with get_session() as session:
         for post in posts:
-            row = await session.get(Meta, "deals_editorial:" + post["id"])
+            row = await session.get(Meta, receipt_prefix(channel_id) + post["id"])
             if row and ":" in row.value and row.value.rsplit(":", 1)[-1] != post_digest(post):
                 raise ValueError("post id already belongs to different content")
 
-async def record_sent(pid, digest, message_id):
+async def record_sent(pid, digest, message_id, channel_id=None):
     async with get_session() as session:
-        row = await session.get(Meta, "deals_editorial:" + pid)
+        row = await session.get(Meta, receipt_prefix(channel_id) + pid)
         if row is None:
             raise RuntimeError("publication claim missing")
         # Under 100 characters, compatible with the existing Meta value column.
@@ -128,14 +143,12 @@ async def deliver(bot, cid, post, silent):
                 raise
 
 async def publish_batch(bot, batch):
-    # Resolve the confirmed channel via existing authenticated WordPress bridge.
-    # A batch cannot redirect the bot to any other channel.
+    # Allow only the private bridge channel and the configured public channel.
     async with _lock:
-        await verify_existing_posts(batch["posts"])
-        settings = await wp_call("bridge-secret")
         cid = str(batch["channel_id"])
-        if not settings or str(settings.get("chat", "")) != cid:
+        if cid not in await authorized_channels():
             raise ValueError("channel configuration mismatch")
+        await verify_existing_posts(batch["posts"], cid)
         chat = await bot.get_chat(int(cid))
         me = await bot.get_chat_member(int(cid), bot.id)
         if chat.type != "channel" or getattr(me, "can_post_messages", False) is not True:
@@ -149,16 +162,16 @@ async def publish_batch(bot, batch):
                 continue
             # Claim first, to avoid duplicate public posts on restart or network timeout.
             digest = post_digest(post)
-            if not await _meta_set("deals_editorial:" + pid, "claimed:" + digest):
+            if not await _meta_set(receipt_prefix(cid) + pid, "claimed:" + digest):
                 stats["skipped"] += 1
                 continue
             try:
                 msg = await deliver(bot, cid, post, bool(batch.get("silent", True)))
-                await record_sent(pid, digest, msg.message_id)
+                await record_sent(pid, digest, msg.message_id, cid)
                 stats["sent"] += 1
                 log.info("deals editorial published %s message_id=%s", pid, msg.message_id)
             except (TelegramRetryAfter, TelegramBadRequest) as e:
-                await release_claim(pid)
+                await release_claim(pid, cid)
                 stats["failed"] += 1
                 log.warning("deals editorial rejected %s (%s)", pid, type(e).__name__)
             except Exception as e:
@@ -206,3 +219,4 @@ async def admin_upload(message: Message):
             parse_mode=None)
     except Exception:
         await message.answer("Пакет не опубликован: проверьте формат и права канала.", parse_mode=None)
+

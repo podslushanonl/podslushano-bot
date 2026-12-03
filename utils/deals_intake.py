@@ -1,7 +1,7 @@
 """Signed intake for the existing editorial publisher; no bot-token export.
 
 Only the public verification key is installed on Railway. Signing authority is
-limited to editorial delivery to the channel confirmed by the existing bridge.
+limited to editorial delivery to explicitly configured channels.
 It expires at the configured pilot boundary. Payment routes are not involved.
 """
 import asyncio
@@ -22,7 +22,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from utils.deals_editorial import (
     MAX_BYTES, parse_batch, publish_batch, read_receipts, verify_existing_posts,
-    _lock as PUBLISH_LOCK,
+    _lock as PUBLISH_LOCK, authorized_channels,
 )
 
 log = logging.getLogger(__name__)
@@ -73,14 +73,14 @@ def validate_current(batch):
 
 
 async def target_status(bot, batch=None):
-    # Same confirmed target and permissions as the existing document publisher.
+    # Same allowlist and Telegram permissions as the document publisher.
     from utils.deals_bridge import wp_call
     settings = await wp_call("bridge-secret")
     cid = str((settings or {}).get("chat", ""))
-    if not re.fullmatch(r"-100\d{7,15}", cid):
+    if batch is not None:
+        cid = str(batch.get("channel_id", ""))
+    if cid not in await authorized_channels():
         raise ValueError("configured channel unavailable")
-    if batch is not None and str(batch["channel_id"]) != cid:
-        raise ValueError("channel configuration mismatch")
     chat = await bot.get_chat(int(cid))
     member = await bot.get_chat_member(int(cid), bot.id)
     if chat.type != "channel" or getattr(member, "can_post_messages", False) is not True:
@@ -94,12 +94,14 @@ async def target_status(bot, batch=None):
 async def status(request):
     authorize(request, b"")
     try:
-        target = await target_status(request.app["bot"])
+        selected = request.query.get("channel_id")
+        target = await target_status(request.app["bot"],
+            {"channel_id": selected} if selected is not None else None)
     except Exception:
         return web.json_response({"ok": False, "error": "target preflight unavailable"}, status=503)
     day = datetime.now(TZ).date().isoformat()
     return web.json_response({"ok": True, **target, "date": day,
-        "recent": await read_receipts(day + "-")})
+        "recent": await read_receipts(day + "-", target["chat_id"])})
 
 
 async def ingest(request):
@@ -117,7 +119,7 @@ async def ingest(request):
         validate_current(batch)
         if not isinstance(batch.get("dry_run", False), bool):
             raise ValueError("dry_run must be boolean")
-        await verify_existing_posts(batch["posts"])
+        await verify_existing_posts(batch["posts"], batch["channel_id"])
     except (ValueError, TypeError, KeyError, UnicodeError):
         return web.json_response({"ok": False, "error": "invalid or conflicting batch"}, status=400)
     try:
@@ -137,7 +139,7 @@ async def ingest(request):
         log.warning("deals intake: batch incomplete; inspect receipts before retry")
         return web.json_response({"ok": False, "state": "review_receipts"}, status=503)
     ids = {post["id"] for post in batch["posts"]}
-    receipts = [r for r in await read_receipts(datetime.now(TZ).date().isoformat() + "-") if r["id"] in ids]
+    receipts = [r for r in await read_receipts(datetime.now(TZ).date().isoformat() + "-", batch["channel_id"]) if r["id"] in ids]
     complete = len(receipts) == len(ids) and all(r["state"] == "sent" for r in receipts)
     return web.json_response({"ok": complete, **result, "receipts": receipts}, status=200 if complete else 207)
 
@@ -182,7 +184,7 @@ async def edit_buttons(request):
     async with PUBLISH_LOCK:
         receipts = {}
         for item in updates:
-            found = [r for r in await read_receipts(item["id"]) if r["id"] == item["id"]]
+            found = [r for r in await read_receipts(item["id"], target["chat_id"]) if r["id"] == item["id"]]
             if not found or found[0]["state"] != "sent":
                 return web.json_response({"ok": False, "error": "confirmed post receipt required"}, status=409)
             receipts[item["id"]] = found[0]
@@ -237,7 +239,7 @@ async def pin_post(request):
     except Exception:
         return web.json_response({"ok": False, "error": "target preflight unavailable"}, status=503)
     async with PUBLISH_LOCK:
-        found = [r for r in await read_receipts(pid) if r["id"] == pid and r["state"] == "sent"]
+        found = [r for r in await read_receipts(pid, target["chat_id"]) if r["id"] == pid and r["state"] == "sent"]
         if not found:
             return web.json_response({"ok": False, "error": "confirmed post receipt required"}, status=409)
         receipt = found[0]
@@ -258,3 +260,4 @@ def install_routes(app):
     app.router.add_post(BASE + "/buttons", edit_buttons)
     app.router.add_post(BASE + "/pin", pin_post)
     app.on_shutdown.append(cleanup)
+

@@ -8,6 +8,7 @@ The private credentials must never be committed or printed.
 import argparse
 import hashlib
 import json
+import re
 import time
 import urllib.error
 import urllib.request
@@ -22,6 +23,7 @@ def main():
     parser.add_argument("--credentials", required=True)
     parser.add_argument("--batch")
     parser.add_argument("--status", action="store_true")
+    parser.add_argument("--channel", help="configured channel id for status")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--buttons", action="store_true", help="correct URL keyboards of confirmed posts")
     parser.add_argument("--pin", action="store_true", help="pin an acknowledged editorial post")
@@ -38,6 +40,10 @@ def main():
         parser.error("HTTPS endpoint required")
     key = Ed25519PrivateKey.from_private_bytes(bytes.fromhex(credentials["private_key"]))
     url = base + ("/status" if args.status else "/buttons" if args.buttons else "/pin" if args.pin else "")
+    if args.channel:
+        if not args.status or not re.fullmatch(r"-100\d{7,15}", args.channel):
+            parser.error("--channel requires --status and a numeric channel id")
+        url += "?channel_id=" + args.channel
     method, body = "GET", b""
     if args.batch:
         batch = json.loads(Path(args.batch).read_text())
@@ -73,3 +79,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
