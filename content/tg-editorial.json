@@ -1,0 +1,184 @@
+{
+  "community_events": [
+    {
+      "key": "pnl-kino-2026-12-12",
+      "h": "Киновечер «Один дома»",
+      "s": "Встречаемся в Amsterdam-West: знакомимся, смотрим первую часть «Один дома», едим пиццу и общаемся. В билет входят пицца, закуски и напитки.",
+      "date": "2026-12-12",
+      "time": "17:00",
+      "end": "2026-12-12",
+      "until": "21:00",
+      "city": "Amsterdam",
+      "province": "nh",
+      "venue": "Amsterdam-West",
+      "addr": "Hoofdweg 133, 1057 CN Amsterdam",
+      "price": "€45",
+      "capacity": 13,
+      "community": true,
+      "theme": "cinema",
+      "url": "https://www.instagram.com/podslushano.nl/",
+      "included": [
+        "Фильм «Один дома», первая часть",
+        "Пицца, включая сырную, и закуски",
+        "Просекко, вино и вода",
+        "Знакомство и общение с участниками"
+      ],
+      "notes": [
+        "12 декабря, 17:00–21:00, время Нидерландов",
+        "Камерная встреча: формат рассчитан на 13 гостей",
+        "Наличие мест и оплату команда подтверждает отдельно. Заявка не является оплаченным билетом."
+      ]
+    },
+    {
+      "key": "pnl-devichnik-2026-12-12",
+      "h": "Девичник: карта желаний на 2027 год",
+      "s": "Домашний вечер в Boxtel с Юлей: начнём с игр для знакомства, затем соберём коллажи на 2027 год и обсудим планы. Материалы, напитки и закуски включены.",
+      "date": "2026-12-12",
+      "time": "17:00",
+      "end": "2026-12-12",
+      "until": "21:00",
+      "city": "Boxtel",
+      "province": "nb",
+      "venue": "Точка сбора — центр или вокзал Boxtel",
+      "addr": "Точную точку встречи отправим записавшимся лично",
+      "price": "€45",
+      "capacity": 7,
+      "community": true,
+      "theme": "atelier",
+      "url": "https://www.instagram.com/podslushano.nl/",
+      "included": [
+        "Игры для знакомства с ведущей Юлей",
+        "Коллаж на 2027 год и материалы для него",
+        "Закуски, вино и просекко",
+        "Небольшая компания до 7 участниц"
+      ],
+      "notes": [
+        "12 декабря, 17:00–21:00, время Нидерландов",
+        "Частный адрес не публикуется; встречаем участниц у общей точки сбора",
+        "Наличие мест и оплату команда подтверждает отдельно. Заявка не является оплаченным билетом."
+      ]
+    }
+  ],
+  "translations": {
+    "eb-2004182703417": {
+      "original_h": "STAND-UP НА ДВОИХ В ДЕВЕНТЕРЕ",
+      "original_s": "Вечер стендап комедии в Девентере",
+      "h": "Стендап на двоих в Deventer",
+      "s": "Вечер стендап-комедии в Deventer. Состав участников и билеты — у организатора."
+    },
+    "eb-1991857127287": {
+      "original_h": "1 Irishman in Maastricht | A stand-up comedy show in English | 7PM",
+      "original_s": "Join Irish comedian Reece Kidd for his award winning stand-up comedy show. Reece has over 200 Million views online.",
+      "h": "Ирландский стендап: Reece Kidd",
+      "s": "Сольное комедийное шоу ирландского стендап-комика Reece Kidd в Maastricht. Выступление на английском языке, начало в 19:00."
+    },
+    "eb-2001899959669": {
+      "original_h": "Crack the codes of Maastricht with our thrilling outdoor escape game!",
+      "original_s": "Explore Maastricht with an exciting escape game! Solve puzzles while discovering iconic landmarks and hidden gems.",
+      "h": "Городской квест по Maastricht",
+      "s": "Прогулка-квест по Maastricht: решайте загадки и открывайте известные места и менее заметные уголки города. Условия участия — у организатора."
+    },
+    "eb-2005591128053": {
+      "original_h": "Drag Karaoke",
+      "original_s": "A night of singing, fun and laughter, hosted by Toto Loss. Starts 9pm. Free to enter if you buy drinks.",
+      "h": "Дрэг-караоке с Toto Loss",
+      "s": "Вечер караоке с ведущей Toto Loss. Начало в 21:00; по информации организатора, вход свободный при заказе напитков."
+    },
+    "eb-2004182538925": {
+      "original_h": "STAND-UP В ЭНСХЕДЕ",
+      "original_s": "Вечер стендап-комедии в Энсхеде",
+      "h": "Стендап в Enschede",
+      "s": "Вечер стендап-комедии в Enschede. Подробности программы и билеты — у организатора."
+    },
+    "eb-2002203081314": {
+      "original_h": "Saturday Rooftop Painting: 3h00 \"Night in Amsterdam \" Zoku Amsterdam",
+      "original_s": "Come join us for a fun 3h00 painting workshop with a Night in Amsterdam  theme on a rooftop with a stunning view at Zoku Amsterdam!",
+      "h": "Нарисуйте ночной Amsterdam на крыше Zoku",
+      "s": "Трёхчасовой мастер-класс по живописи с темой «Ночь в Amsterdam». Занятие проходит на крыше Zoku с видом на город."
+    },
+    "eb-2004429042223": {
+      "original_h": "Lino Christmas Card Workshop",
+      "original_s": "Always wanted to try out Lino printing? Now is your chance! Join our Lino print workshop and make your own personal designed Christmas cards",
+      "h": "Рождественские открытки в технике линогравюры",
+      "s": "Попробуйте линопечать и создайте рождественские открытки по собственному дизайну. Мастер-класс в Den Haag."
+    },
+    "eb-2004180945158": {
+      "original_h": "Conscious Indian Cooking Workshop",
+      "original_s": "An Introduction to Plant-Focused Recipes Rooted in Vedic & Ayurvedic Wisdom",
+      "h": "Мастер-класс по индийской растительной кухне",
+      "s": "Знакомство с растительными рецептами индийской кухни. Организатор посвящает занятие ведической и аюрведической кулинарной традиции."
+    },
+    "eb-2003413919965": {
+      "original_h": "The Common Table: dinner & discussion (Christmas edition!)",
+      "original_s": "Come join us for a Christmas edition of the Common Table, an event where we enjoy a (free) dinner and celebrate the miracle of Christmas.",
+      "h": "Рождественский ужин The Common Table",
+      "s": "Общий бесплатный ужин и разговор о Рождестве. В описании организатора — празднование христианского смысла этого праздника."
+    },
+    "eb-1993187387130": {
+      "original_h": "Bell's Comedy Club - International Stand-up Comedy",
+      "original_s": "An international stand-up comedy night in Eindhoven. \nThe best English comedy show in town!",
+      "h": "Стендап на английском в Bell’s Comedy Club",
+      "s": "Международный вечер стендап-комедии в Eindhoven. Выступления проходят на английском языке."
+    },
+    "eb-2002304085420": {
+      "original_h": "Irish Dance Class!! in Groningen",
+      "original_s": "Join us in Groningen for a fun Show Irish dance class – no experience needed, just good vibes!",
+      "h": "Попробуйте ирландские танцы",
+      "s": "Занятие ирландскими танцами в Groningen. Организатор приглашает и тех, у кого ещё нет опыта."
+    },
+    "eb-1977035034007": {
+      "original_h": "Painting in the Dark Party / Glow in the Dark Painting / Amersfoort",
+      "original_s": "ENJOY 2 HOURS OF FUN PAINTING !",
+      "h": "Рисование светящимися красками",
+      "s": "Два часа рисования в темноте: краски светятся в специальном освещении. Формат творческого вечера в Amersfoort."
+    },
+    "eb-2003053471855": {
+      "original_h": "Soft Evening",
+      "original_s": "An evening to slow down, soften & pause.\nJoin us for a gentle meditation, warm cacao and honest conversations in a safe, intimate space.",
+      "h": "Тихий вечер: медитация, какао и разговор",
+      "s": "Небольшая встреча в Almere с мягкой медитацией, тёплым какао и общением. Формат для тех, кто хочет замедлиться и сделать паузу."
+    },
+    "eb-2005467628663": {
+      "original_h": "Bronbeek Kerstmarkt",
+      "original_s": "Kom gezellig in kerstsfeer snuffelen, genieten en leuke cadeaus scoren op de Bronbeek Kerstmarkt! Meer informatie hieronder",
+      "h": "Рождественский рынок Bronbeek",
+      "s": "Рождественский рынок в Arnhem: прогулка, праздничная атмосфера и выбор подарков. Подробная программа — на странице организатора."
+    },
+    "eb-1994007144045": {
+      "original_h": "Suffe tutten Kerst Sing Along met Disco-dip",
+      "original_s": "Kerst Sing Along met Patricia Foort! Beleef de kerstsfeer op 11 december in Café Baarends, Goes.  Tickets incl. drankje en verrassing!",
+      "h": "Рождественский вечер песен в Goes",
+      "s": "Вечер совместного исполнения рождественских песен с Patricia Foort в Café Baarends. Организатор указывает, что в билет входят напиток и сюрприз."
+    },
+    "eb-1998507705345": {
+      "original_h": "Cat Painting Workshop in Cat Cafe with Cats - for beginners - Christmas",
+      "original_s": "Join us for a purr-fect evening of creativity surrounded by fluffy friends at the Cat Painting Workshop - Christmas Edition!",
+      "h": "Рисуем котов в котокафе",
+      "s": "Рождественский мастер-класс по рисованию в котокафе Nijmegen. Организатор приглашает начинающих; рядом будут настоящие коты."
+    },
+    "eb-2004773768308": {
+      "original_h": "Christmas Party",
+      "original_s": "Let's run, laugh & be merry! Don't miss the biggest Christmas Party of the year.",
+      "h": "Рождественская встреча с пробежкой",
+      "s": "Встреча в Leeuwarden с бегом, общением и рождественским настроением. Маршрут и условия участия уточняйте у организатора."
+    },
+    "eb-2004402760614": {
+      "original_h": "ORVELTE CHRISTMAS MARKET 2026",
+      "original_s": "A casual, fun in-person Christmas market for friends and family.",
+      "h": "Рождественский рынок в Orvelte",
+      "s": "Рождественский рынок для друзей и семей в деревне Orvelte. Условия посещения и часы работы — на странице организатора."
+    },
+    "eb-2001890867474": {
+      "original_h": "Kerstconcert - 19 december 2026",
+      "original_s": "Een sfeervol kerstconcert in de Nicolauskerk te Wolphaartsdijk, in samenwerking met het Hollands Mannen Ensemble, o.l.v. Joost van Belzen",
+      "h": "Рождественский концерт в Nicolauskerk",
+      "s": "Концерт в Nicolauskerk в Wolphaartsdijk при участии Hollands Mannen Ensemble под руководством Joost van Belzen."
+    },
+    "eb-2005512879008": {
+      "original_h": "RennenVoorEenLach",
+      "original_s": "Sportief oudhollands spelletjes evenement om geld in te zamelen voor CliniClowns",
+      "h": "Спортивный день в пользу CliniClowns",
+      "s": "Старые нидерландские подвижные игры и сбор средств для CliniClowns. Мероприятие в Zuidlaren."
+    }
+  }
+}

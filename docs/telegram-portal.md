@@ -61,3 +61,39 @@ The owner explicitly rejected orange. All Mini App surfaces, states and the logo
 New additive tables: `tgportal_meetups`, `tgportal_meetup_requests`, `tgportal_chat_contexts`, `tgportal_reads`. No column on an existing v1 table is changed. Event details are resolved server-side for plan creation; user-supplied titles/URLs cannot override source metadata. Time is explicitly Europe/Amsterdam and must lie within the event's dates and in the future. Capacity includes the host and is checked transactionally. Guest plan previews expose only the host's chosen alias, profile slug and photo-present flag; applicant lists are visible only to the host. Blocking releases a company place; leaving closes the planning conversation. Closing recruitment keeps existing accepted conversations usable. Profile/account deletion closes plans and relevant conversations.
 
 A company chat contains only identities from opted-in profiles and a plan context. Anonymous chat never receives that context or a peer identity. Reading messages updates only that participant's read receipt after conversation ownership validation.
+
+
+## Исправления 3 декабря: актуальные данные и обнаруженные пробелы
+
+- Исходный олень вместо отвергнутой мельницы; цельная надпись без зазора перед `.nl`.
+- Полный снимок PDOK/Kadaster от 2026-12-03: 2503 woonplaatsen, включая деревни
+  и одноимённые места с разными ID/провинциями. `search-data.json` содержит
+  существующие синонимы категорий из `utils.geo`, русские названия и бытовые
+  альтернативы вроде Den Bosch / 's-Hertogenbosch и Den Haag / 's-Gravenhage.
+- КонтактGuide ищет по названию, описанию, категории и синонимам. Сначала свой
+  город, онлайн, известная удалённость, свой регион и остальные города.
+  Расстояние по прямой, не время поездки. Рейтинги берутся только из живого API;
+  продвижение отмечается отдельно и не выдаётся за проверку качества.
+- `GET /api/tg/catalog` объединяет редакционную афишу сайта, утверждённые
+  мероприятия из `content/tg-editorial.json` и локализованные автоматические
+  события. Поля дат, цен, географии и ссылок сохраняются из источника. Фоновый
+  перевод через уже настроенный клиент ограничен 24 событиями за цикл;
+  неизменённые переводы кешируются на том же диске, что автоматическая афиша.
+  До готового русского описания иностранная карточка не показывается.
+- Киновечер и девичник 12 декабря: программы/цены взяты из плана команды
+  от 1 декабря; частный адрес девичника не публикуется. Число мест — размер
+  формата, не обещание остатка. Наличие и оплата подтверждаются командой.
+- Заявка на мероприятие: явное согласие передаёт имя, комментарий и Telegram ID
+  только организаторам. Запись сохраняется идемпотентно до уведомления, есть
+  резервный список заявок администратора. Сбой уведомления не теряет заявку.
+  Статус pending никогда не называется оплаченным билетом. Нужен Telegram-вход,
+  анкета знакомств не нужна. Данные очищаются через 30 дней или при удалении
+  аккаунта; обычный пользователь видит только свои заявки.
+- Разделы новостей, справочника, вакансий и станций/отправлений NS повторно
+  используют действующие источники основного приложения. Статьи читаются внутри
+  Mini App как безопасный текст, оригинал доступен отдельно.
+- Плашки на обложках вынесены из текстовых областей, у нижней навигации есть
+  зарезервированное место и учёт Telegram safe areas. Проверяется также тёмная тема.
+
+Регрессии: `python -m unittest discover -s tests -p 'test_tg_*.py' -q`.
+DOM-проверки: `node tests/tg_portal_dom.cjs` с пакетом `linkedom` в NODE_PATH.

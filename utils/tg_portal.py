@@ -28,7 +28,7 @@ from sqlalchemy.orm import undefer
 import config
 from database.db import engine, get_session
 from utils.tg_models import (Account, Active, Ban, Block, Choice, Conversation, Message, PortalBase,
-                             Profile, Queue, Report, Saved, Session, ChatContext, ReadReceipt, Meetup, MeetupRequest, now)
+                             Profile, Queue, Report, Saved, Session, ChatContext, ReadReceipt, Meetup, MeetupRequest, EventInterest, now)
 
 log = logging.getLogger(__name__)
 ROOT = Path(__file__).resolve().parents[1]
@@ -188,13 +188,18 @@ async def load_content():
                     response.raise_for_status()
                     raw=await response.json()
             if not isinstance(raw,dict):raise ValueError()
-            fields={'news':['id','h','lead','date','link'], 'events':['key','h','s','date','time','end','venue','addr','city','province','price','url','img'],
+            fields={'news':['id','h','lead','date','link','img','cat'], 'events':['key','h','s','date','time','end','venue','addr','city','province','price','url','img'],
                     'jobs':['id','title','company','city','url']}
             data={kind:[{k:str(row.get(k) or '')[:3000] for k in keys} for row in (raw.get(kind) or [])[:200] if isinstance(row,dict)] for kind,keys in fields.items()}
             _content_cache.update(at=time.monotonic(),data=data)
         except Exception:
             log.warning('Telegram portal content source unavailable')
-    return _content_cache['data']
+    from utils.tg_catalog import approved
+    data = dict(_content_cache['data'])
+    own = approved()['community_events']
+    keys = {e['key'] for e in own}
+    data['events'] = own + [e for e in data.get('events', []) if e.get('key') not in keys]
+    return data
 
 
 @endpoint
@@ -554,7 +559,7 @@ async def delete_account(request):
             await close_conversation(s,c)
             await s.execute(delete(Message).where(Message.conversation_id==c.id))
         for cls,expr in [(Profile,Profile.account_id==a.id),(Saved,Saved.account_id==a.id),(Session,Session.account_id==a.id),
-                         (Queue,Queue.account_id==a.id),(ReadReceipt,ReadReceipt.account_id==a.id),(MeetupRequest,MeetupRequest.account_id==a.id),(Choice,or_(Choice.src==a.id,Choice.dst==a.id))]:await s.execute(delete(cls).where(expr))
+                         (EventInterest,EventInterest.account_id==a.id),(Queue,Queue.account_id==a.id),(ReadReceipt,ReadReceipt.account_id==a.id),(MeetupRequest,MeetupRequest.account_id==a.id),(Choice,or_(Choice.src==a.id,Choice.dst==a.id))]:await s.execute(delete(cls).where(expr))
         # Reports retain only the already disclosed moderation evidence for 30 days.
         # Ban's keyed digest prevents account deletion from bypassing a moderator ban.
         for m in (await s.scalars(select(Meetup).where(Meetup.host==a.id))).all():m.closed=True
@@ -611,6 +616,7 @@ async def cleanup_data(app):
                 for c in abandoned:await close_conversation(s,c)
                 await s.execute(delete(Queue).where(Queue.touched_at<now()-timedelta(seconds=90)))
                 await s.execute(delete(Session).where(Session.expires_at<now()))
+                await s.execute(delete(EventInterest).where(EventInterest.created_at<now()-timedelta(days=30)))
                 await s.execute(delete(Ban).where(Ban.until<now()))
                 expired=select(Conversation.id).where(Conversation.closed_at<now()-timedelta(hours=24),Conversation.kind=='anonymous')
                 await s.execute(delete(Message).where(Message.conversation_id.in_(expired)))
@@ -655,7 +661,11 @@ async def launch(message):
 @endpoint
 async def health(request):
     async with engine.connect() as conn:await conn.execute(select(Account.id).limit(1))
-    return web.json_response({'ok':True,'version':'2.0.0','telegram_auth':True,'portal':True,'profiles':True,'anonymous_chat':True,'menu_ready':_menu_ready})
+    return web.json_response({'ok':True,'version':'2.2.0','telegram_auth':True,'portal':True,'profiles':True,'anonymous_chat':True,'menu_ready':_menu_ready})
+
+
+async def deer_asset(request):
+    return web.FileResponse(ROOT/'brand/logo/legacy/logo-deer.webp')
 
 
 async def page(request):
@@ -666,11 +676,14 @@ async def page(request):
 
 def install_routes(app):
     from utils.tg_plans import install_routes as install_plans
+    from utils.tg_catalog import install_routes as install_catalog
     install_plans(app)
+    install_catalog(app)
     app.cleanup_ctx.append(lifecycle)
     app.router.add_get('/tg',page);app.router.add_get('/tg/',page)
     app.router.add_static('/tg/assets/',ROOT/'static/tg-portal')
     app.router.add_static('/tg/fonts/',ROOT/'brand/fonts')
+    app.router.add_get('/tg/brand/deer.webp', deer_asset)
     routes=[('GET','/status',health),('GET','/content',content),('POST','/auth',auth),('GET','/me',me),('POST','/consent',consent),
             ('POST','/profile',profile),('DELETE','/profile',delete_profile),('DELETE','/account',delete_account),
             ('GET','/people',people),('GET','/profiles/{slug}/photo',photo),('POST','/likes',like),
