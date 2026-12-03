@@ -220,4 +220,118 @@ class PortalTests(unittest.IsolatedAsyncioTestCase):
         bot=AsyncMock();bot.get_chat_menu_button.return_value=type('Menu',(),{'type':'web_app','web_app':type('Web',(),{'url':api.APP_URL})()})()
         await api.configure_menu(bot);bot.set_chat_menu_button.assert_awaited_once()
 
+    async def create_plan(self,token,capacity=4):
+        from utils import tg_plans
+        fixture={'event_key':'test-event','title':'Verified event','url':'https://example.com/event',
+                 'city':'Amsterdam','province':'nh','starts':'2099-01-01','ends':'2099-01-31'}
+        with patch.object(tg_plans,'catalog_event',new=AsyncMock(return_value=fixture)):
+            r=await self.request('/meetups',token,{'event_key':'test-event','note':'At the entrance','capacity':capacity,
+                'when':'2099-01-10T17:00','meeting':'Main entrance','title':'Client cannot override title'})
+        self.assertEqual(r.status,200,await r.text())
+        return (await r.json())['meetup']
+
+    async def company_accounts(self,count=2):
+        tokens=[];profiles=[]
+        for uid in range(200,200+count):
+            t=await self.login(uid);await self.consent(t);p=await self.profile(t,alias='Alias '+str(uid))
+            tokens.append(t);profiles.append(p)
+        return tokens,profiles
+
+    async def test_company_event_request_accept_chat_and_public_privacy(self):
+        (host,guest),profiles=await self.company_accounts()
+        plan=await self.create_plan(host)
+        self.assertEqual(plan['title'],'Verified event')
+        self.assertEqual(plan['when'],'2099-01-10T17:00')
+        public=await (await self.request('/meetups')).json()
+        self.assertEqual(len(public['meetups']),1)
+        self.assertEqual(set(public['meetups'][0]['host']),{'alias','id','photo'})
+        self.assertNotIn('requests',public['meetups'][0])
+        await self.request('/meetups/'+plan['id']+'/request',guest,{})
+        self.assertEqual((await (await self.request('/conversations',guest)).json())['conversations'],[])
+        wrong=await self.request('/meetups/'+plan['id']+'/decide',guest,{'profile':profiles[1]['id'],'accept':True})
+        self.assertEqual(wrong.status,404)
+        accepted=await self.request('/meetups/'+plan['id']+'/decide',host,{'profile':profiles[1]['id'],'accept':True})
+        self.assertEqual(accepted.status,200,await accepted.text())
+        chats=(await (await self.request('/conversations',guest)).json())['conversations']
+        self.assertEqual(chats[0]['kind'],'company')
+        self.assertEqual(chats[0]['context']['meetup_id'],plan['id'])
+        self.assertEqual(chats[0]['context']['title'],'Verified event')
+        self.assertNotIn('Private Telegram',json.dumps(chats))
+        sent=await self.request('/conversations/'+chats[0]['id']+'/messages',guest,{'text':'See you there','nonce':'companynonce'})
+        self.assertEqual(sent.status,200)
+
+    async def test_company_capacity_race_and_cancellation(self):
+        (host,a,b),profiles=await self.company_accounts(3)
+        plan=await self.create_plan(host,capacity=2)
+        for t in [a,b]:await self.request('/meetups/'+plan['id']+'/request',t,{})
+        responses=await asyncio.gather(*[self.request('/meetups/'+plan['id']+'/decide',host,{'profile':p['id'],'accept':True}) for p in profiles[1:]])
+        self.assertEqual(sorted(r.status for r in responses),[200,409])
+        d=(await (await self.request('/meetups/'+plan['id'],host)).json())['meetup']
+        self.assertEqual(d['joined'],2)
+        accepted=next(r for r in d['requests'] if r['state']=='accepted')
+        token=a if accepted['profile']['id']==profiles[1]['id'] else b
+        await self.request('/meetups/'+plan['id']+'/leave',token,{})
+        chat=await (await self.request('/conversations/'+accepted['conversation'],token)).json()
+        self.assertTrue(chat['conversation']['closed'])
+        d=(await (await self.request('/meetups/'+plan['id'],host)).json())['meetup']
+        self.assertEqual(d['joined'],1)
+        # Explicit new request and host acceptance create a new consented conversation.
+        await self.request('/meetups/'+plan['id']+'/request',token,{})
+        r=await self.request('/meetups/'+plan['id']+'/decide',host,{'profile':accepted['profile']['id'],'accept':True})
+        self.assertEqual(r.status,200,await r.text())
+
+    async def test_company_close_block_and_profile_deletion(self):
+        (host,guest),profiles=await self.company_accounts()
+        plan=await self.create_plan(host)
+        await self.request('/meetups/'+plan['id']+'/request',guest,{})
+        await self.request('/meetups/'+plan['id']+'/decide',host,{'profile':profiles[1]['id'],'accept':True})
+        c=(await (await self.request('/conversations',guest)).json())['conversations'][0]['id']
+        self.assertEqual((await self.request('/meetups/'+plan['id']+'/close',guest,{})).status,404)
+        await self.request('/block',host,{'conversation':c})
+        self.assertEqual((await self.request('/meetups/'+plan['id']+'/request',guest,{})).status,409)
+        d=(await (await self.request('/meetups/'+plan['id'],host)).json())['meetup']
+        self.assertEqual(d['joined'],1)
+        await self.request('/profile',host,method='DELETE')
+        self.assertEqual((await (await self.request('/meetups')).json())['meetups'],[])
+
+    async def test_read_receipts_scoped_to_participant_and_conversation(self):
+        a,b,c=await self.paired()
+        for t in [a,b]:await self.request('/conversations/'+c+'/accept',t,{})
+        d=await (await self.request('/conversations/'+c+'/messages',a,{'text':'Unread','nonce':'readnonce1'})).json()
+        out=await (await self.request('/conversations',b)).json()
+        self.assertEqual(out['conversations'][0]['unread'],1)
+        stranger=await self.login(800);await self.consent(stranger)
+        self.assertEqual((await self.request('/conversations/'+c+'/read',stranger,{'upto':d['id']})).status,404)
+        await self.request('/conversations/'+c+'/read',b,{'upto':d['id']})
+        out=await (await self.request('/conversations',b)).json()
+        self.assertEqual(out['conversations'][0]['unread'],0)
+        self.assertEqual(out['conversations'][0]['title'],'Анонимный собеседник')
+        self.assertNotIn('context',out['conversations'][0])
+
+    async def test_plan_time_and_profile_required(self):
+        from utils import tg_plans
+        t=await self.login(777);await self.consent(t)
+        event={'event_key':'test-event','title':'Event','url':'https://example.com','city':'Amsterdam',
+               'province':'nh','starts':'2099-01-01','ends':'2099-01-31'}
+        with patch.object(tg_plans,'catalog_event',new=AsyncMock(return_value=event)):
+            for moment in ['', 'not-a-date', '2098-12-31T17:00', '2099-02-01T17:00']:
+                response=await self.request('/meetups',t,{'event_key':'test-event','when':moment})
+                self.assertEqual(response.status,400)
+            response=await self.request('/meetups',t,{'event_key':'test-event','when':'2099-01-10T17:00'})
+            self.assertEqual(response.status,409)
+
+    async def test_bot_entry_points_are_visible(self):
+        from keyboards.menus import main_menu
+        from handlers.menu import card_kb
+        keyboard=main_menu()
+        self.assertEqual(keyboard.keyboard[0][0].text,'Открыть приложение')
+        self.assertTrue(keyboard.keyboard[0][0].web_app.url.endswith('/tg/'))
+        self.assertTrue(card_kb().inline_keyboard[0][0].web_app)
+        from types import SimpleNamespace
+        message=SimpleNamespace(text='/start plan_'+'a'*32,answer=AsyncMock())
+        await api.launch(message)
+        button=message.answer.call_args.kwargs['reply_markup'].inline_keyboard[0][0]
+        self.assertTrue(button.web_app.url.endswith('?plan='+'a'*32))
+
+
 if __name__=='__main__':unittest.main()

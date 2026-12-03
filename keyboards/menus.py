@@ -6,6 +6,7 @@ from aiogram.types import (
     InlineKeyboardMarkup,
     KeyboardButton,
     ReplyKeyboardMarkup,
+    WebAppInfo,
 )
 
 import config
@@ -61,9 +62,9 @@ def menu_texts() -> frozenset[str]:
 
 
 def main_menu() -> ReplyKeyboardMarkup:
-    """Внизу экрана — одна кнопка «☰ Меню». Все разделы — в карточке меню (handlers/menu.py)."""
+    """Вход в Mini App всегда виден; меню текстового помощника остаётся отдельной кнопкой."""
     return ReplyKeyboardMarkup(
-        keyboard=[[KeyboardButton(text=BTN_MENU)]],
+        keyboard=[[KeyboardButton(text="Открыть приложение", web_app=WebAppInfo(url=config.TELEGRAM_APP_URL))], [KeyboardButton(text=BTN_MENU)]],
         resize_keyboard=True,
         is_persistent=True,
         input_field_placeholder="Напишите вопрос или откройте меню",

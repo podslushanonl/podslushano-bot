@@ -70,6 +70,7 @@ async def configure_profile(bot: Bot) -> None:
         # (/guide, /board, /salary…) продолжают работать, просто не висят в списке.
         user_commands = [
             BotCommand(command="start", description="Начать и открыть меню"),
+            BotCommand(command="app", description="Открыть приложение podslushano.nl"),
             BotCommand(command="menu", description="Меню: все разделы"),
             BotCommand(command="help", description="Что я умею"),
         ]
@@ -85,9 +86,10 @@ async def configure_profile(bot: Bot) -> None:
                 await bot.set_my_commands(admin_commands, scope=BotCommandScopeChat(chat_id=admin_id))
             except Exception as e:  # noqa: BLE001 — админ мог ещё не писать боту
                 logging.info("Команды админа %s не выставлены: %s", admin_id, e)
-        await bot.set_my_short_description("Помощник сообщества podslushano.nl: ответы о жизни в Нидерландах, поиск специалистов, истории и вопросы.")
+        await bot.set_my_short_description("Приложение для жизни в Нидерландах: события, места, компания и знакомства. Откройте через кнопку приложения или /app.")
         await bot.set_my_description(
-            "podslushano.nl 🇳🇱 — бот-помощник для русскоязычных жителей Нидерландов.\n\n"
+            "podslushano.nl — приложение и помощник для жизни в Нидерландах.\n\n"
+            "Нажмите «Открыть приложение» или отправьте /app: события, места, знакомства, компания и чаты.\n\n"
             "Что я умею:\n• Отвечаю на вопросы о жизни в Нидерландах: BSN, DigiD, налоги, жильё, медицина, транспорт\n"
             "• Найду специалиста из проверенного гайда\n• Афиша, объявления, поезда NS и полезные гайды\n"
             "• Приму историю, вопрос, видео или заявку на рекламу\n\n"

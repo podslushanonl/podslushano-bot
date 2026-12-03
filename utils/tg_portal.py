@@ -28,12 +28,12 @@ from sqlalchemy.orm import undefer
 import config
 from database.db import engine, get_session
 from utils.tg_models import (Account, Active, Ban, Block, Choice, Conversation, Message, PortalBase,
-                             Profile, Queue, Report, Saved, Session, now)
+                             Profile, Queue, Report, Saved, Session, ChatContext, ReadReceipt, Meetup, MeetupRequest, now)
 
 log = logging.getLogger(__name__)
 ROOT = Path(__file__).resolve().parents[1]
 PREFIX = '/api/tg'
-APP_URL = 'https://worker-production-ad76.up.railway.app/tg/'
+APP_URL = config.TELEGRAM_APP_URL
 PROVINCES = {'gr','fr','dr','ov','fl','ge','ut','nh','zh','ze','nb','li'}
 TOPICS = {'life','friends','dating','talk'}
 GENDERS = {'woman','man','other','private'}
@@ -179,8 +179,7 @@ async def me(request):
         return web.json_response({'ok':True,'me':await me_data(s,a)})
 
 
-@endpoint
-async def content(request):
+async def load_content():
     if time.monotonic()-_content_cache['at']>600:
         site=(config.WP_URL or config.SITE_URL or 'https://www.podslushano.nl').rstrip('/')
         try:
@@ -189,13 +188,18 @@ async def content(request):
                     response.raise_for_status()
                     raw=await response.json()
             if not isinstance(raw,dict):raise ValueError()
-            fields={'news':['id','h','lead','date','link'], 'events':['key','h','s','date','time','end','venue','addr','city','province','price','url'],
+            fields={'news':['id','h','lead','date','link'], 'events':['key','h','s','date','time','end','venue','addr','city','province','price','url','img'],
                     'jobs':['id','title','company','city','url']}
             data={kind:[{k:str(row.get(k) or '')[:3000] for k in keys} for row in (raw.get(kind) or [])[:200] if isinstance(row,dict)] for kind,keys in fields.items()}
             _content_cache.update(at=time.monotonic(),data=data)
         except Exception:
             log.warning('Telegram portal content source unavailable')
-    return web.json_response({'ok':True,**_content_cache['data']})
+    return _content_cache['data']
+
+
+@endpoint
+async def content(request):
+    return web.json_response({'ok':True,**await load_content()})
 
 
 @endpoint
@@ -321,8 +325,10 @@ async def chat_json(s,c,uid):
           'accepted':c.accepted_a if uid==c.a else c.accepted_b,
           'peer_accepted':c.accepted_b if uid==c.a else c.accepted_a,
           'title':'Анонимный собеседник'}
-    if c.kind=='dating':
+    if c.kind in ('dating','company'):
         p=await s.get(Profile,other(c,uid));data['title']=p.alias if p else 'Анкета удалена'
+    context=await s.get(ChatContext,c.id) if c.kind=='company' else None
+    if context:data['context']={'meetup_id':context.meetup_id,'title':context.title,'url':context.url}
     # No peer account id, Telegram id, avatar or profile in anonymous DTOs.
     return data
 
@@ -358,7 +364,15 @@ async def chats(request):
     async with get_session() as s:
         a=await identity(s,request,True)
         rows=(await s.scalars(select(Conversation).where(or_(Conversation.a==a.id,Conversation.b==a.id)).order_by(Conversation.created_at.desc()).limit(50))).all()
-        out=[await chat_json(s,c,a.id) for c in rows]
+        out=[]
+        for c in rows:
+            item=await chat_json(s,c,a.id)
+            last=(await s.scalars(select(Message).where(Message.conversation_id==c.id).order_by(Message.id.desc()).limit(1))).first()
+            receipt=await s.get(ReadReceipt,(c.id,a.id))
+            unread=await s.scalar(select(func.count()).select_from(Message).where(Message.conversation_id==c.id,Message.sender!=a.id,Message.id>(receipt.last_id if receipt else 0)))
+            item.update(preview=last.text[:100] if last else '',last_at=last.created_at.isoformat()+'Z' if last else c.created_at.isoformat()+'Z',unread=unread)
+            out.append(item)
+        out.sort(key=lambda x:x['last_at'],reverse=True)
     return web.json_response({'ok':True,'conversations':out})
 
 
@@ -452,6 +466,8 @@ async def leave(request):
 
 async def block_pair(s,a,b):
     if not await s.get(Block,(a,b)):s.add(Block(src=a,dst=b))
+    requests=(await s.scalars(select(MeetupRequest).join(Meetup,Meetup.id==MeetupRequest.meetup_id).where(or_((Meetup.host==a)&(MeetupRequest.account_id==b),(Meetup.host==b)&(MeetupRequest.account_id==a))))).all()
+    for request in requests:request.state='blocked'
     rows=(await s.scalars(select(Conversation).where(or_((Conversation.a==a)&(Conversation.b==b),(Conversation.a==b)&(Conversation.b==a)),Conversation.closed.is_(False)))).all()
     for c in rows:await close_conversation(s,c)
 
@@ -521,8 +537,10 @@ async def delete_profile(request):
     async with mutation() as s:
         a=await identity(s,request,allow_banned=True)
         await s.execute(delete(Profile).where(Profile.account_id==a.id))
+        await s.execute(delete(MeetupRequest).where(MeetupRequest.account_id==a.id))
+        for m in (await s.scalars(select(Meetup).where(Meetup.host==a.id))).all():m.closed=True
         await s.execute(delete(Choice).where(or_(Choice.src==a.id,Choice.dst==a.id)))
-        rows=(await s.scalars(select(Conversation).where(or_(Conversation.a==a.id,Conversation.b==a.id),Conversation.kind=='dating',Conversation.closed.is_(False)))).all()
+        rows=(await s.scalars(select(Conversation).where(or_(Conversation.a==a.id,Conversation.b==a.id),Conversation.kind.in_(['dating','company']),Conversation.closed.is_(False)))).all()
         for c in rows:await close_conversation(s,c)
     return web.json_response({'ok':True})
 
@@ -536,9 +554,10 @@ async def delete_account(request):
             await close_conversation(s,c)
             await s.execute(delete(Message).where(Message.conversation_id==c.id))
         for cls,expr in [(Profile,Profile.account_id==a.id),(Saved,Saved.account_id==a.id),(Session,Session.account_id==a.id),
-                         (Queue,Queue.account_id==a.id),(Choice,or_(Choice.src==a.id,Choice.dst==a.id))]:await s.execute(delete(cls).where(expr))
+                         (Queue,Queue.account_id==a.id),(ReadReceipt,ReadReceipt.account_id==a.id),(MeetupRequest,MeetupRequest.account_id==a.id),(Choice,or_(Choice.src==a.id,Choice.dst==a.id))]:await s.execute(delete(cls).where(expr))
         # Reports retain only the already disclosed moderation evidence for 30 days.
         # Ban's keyed digest prevents account deletion from bypassing a moderator ban.
+        for m in (await s.scalars(select(Meetup).where(Meetup.host==a.id))).all():m.closed=True
         a.name='';a.tg_id=-a.id;a.adult_at=None
     r=web.json_response({'ok':True});r.del_cookie('tgportal_session',path='/api/tg');return r
 
@@ -616,7 +635,7 @@ async def lifecycle(app):
 
 async def configure_menu(bot):
     global _menu_ready
-    button=MenuButtonWebApp(text='Открыть портал',web_app=WebAppInfo(url=APP_URL))
+    button=MenuButtonWebApp(text='Открыть приложение',web_app=WebAppInfo(url=APP_URL))
     await bot.set_chat_menu_button(menu_button=button)
     check=await bot.get_chat_menu_button()
     if check.type!='web_app' or check.web_app.url!=APP_URL:raise RuntimeError('Mini App menu not acknowledged')
@@ -624,17 +643,19 @@ async def configure_menu(bot):
     log.info('Telegram portal menu configured')
 
 
-@router.message(F.chat.type=='private',F.text.regexp(r'^/start(?:@\w+)?\s+portal$'))
+@router.message(F.chat.type=='private',F.text.regexp(r'^/start(?:@\w+)?\s+(?:portal(?:_(?:city|people|chats|me))?|plan_[a-f0-9]{32})$'))
 @router.message(F.chat.type=='private',Command('app'))
 async def launch(message):
-    await message.answer('Портал podslushano.nl: события, места, полезные контакты и знакомства в Нидерландах.',
-        reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text='Открыть приложение',web_app=WebAppInfo(url=APP_URL))]]))
+    payload=message.text.split(maxsplit=1)[1] if ' ' in message.text else 'portal'
+    url=APP_URL+('?plan='+payload[5:] if payload.startswith('plan_') else '?view='+payload[7:] if payload.startswith('portal_') else '')
+    await message.answer('<b>podslushano.nl — ваше приложение в Нидерландах</b>\n\nВыберите город, найдите событие и компанию. Знакомства, ваши планы и переписка — внутри приложения.\n\nНажмите кнопку ниже. В следующий раз приложение можно открыть через кнопку рядом с полем сообщения или команду /app.',
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text='Открыть приложение',web_app=WebAppInfo(url=url))]]))
 
 
 @endpoint
 async def health(request):
     async with engine.connect() as conn:await conn.execute(select(Account.id).limit(1))
-    return web.json_response({'ok':True,'version':'1.0.0','telegram_auth':True,'portal':True,'profiles':True,'anonymous_chat':True,'menu_ready':_menu_ready})
+    return web.json_response({'ok':True,'version':'2.0.0','telegram_auth':True,'portal':True,'profiles':True,'anonymous_chat':True,'menu_ready':_menu_ready})
 
 
 async def page(request):
@@ -644,6 +665,8 @@ async def page(request):
 
 
 def install_routes(app):
+    from utils.tg_plans import install_routes as install_plans
+    install_plans(app)
     app.cleanup_ctx.append(lifecycle)
     app.router.add_get('/tg',page);app.router.add_get('/tg/',page)
     app.router.add_static('/tg/assets/',ROOT/'static/tg-portal')

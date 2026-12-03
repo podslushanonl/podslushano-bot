@@ -125,3 +125,45 @@ class Ban(PortalBase):
     __tablename__ = 'tgportal_bans'
     digest: Mapped[str] = mapped_column(String(64), primary_key=True)
     until: Mapped[datetime] = mapped_column(DateTime)
+
+
+class Meetup(PortalBase):
+    __tablename__ = 'tgportal_meetups'
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    host: Mapped[int] = mapped_column(Integer, index=True)
+    event_key: Mapped[str] = mapped_column(String(120), index=True)
+    title: Mapped[str] = mapped_column(String(180))
+    url: Mapped[str] = mapped_column(String(2000), default='')
+    city: Mapped[str] = mapped_column(String(80))
+    province: Mapped[str] = mapped_column(String(2), index=True)
+    starts: Mapped[str] = mapped_column(String(10))
+    ends: Mapped[str] = mapped_column(String(10))
+    when: Mapped[str] = mapped_column(String(20), default='')
+    meeting: Mapped[str] = mapped_column(String(140), default='')
+    note: Mapped[str] = mapped_column(String(500), default='')
+    capacity: Mapped[int] = mapped_column(Integer, default=4)
+    closed: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+
+class MeetupRequest(PortalBase):
+    __tablename__ = 'tgportal_meetup_requests'
+    meetup_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    account_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    state: Mapped[str] = mapped_column(String(12), default='pending')
+    conversation_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+
+
+class ChatContext(PortalBase):
+    __tablename__ = 'tgportal_chat_contexts'
+    conversation_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    meetup_id: Mapped[str] = mapped_column(String(32))
+    title: Mapped[str] = mapped_column(String(180))
+    url: Mapped[str] = mapped_column(String(2000), default='')
+
+
+class ReadReceipt(PortalBase):
+    __tablename__ = 'tgportal_reads'
+    conversation_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    account_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    last_id: Mapped[int] = mapped_column(Integer, default=0)

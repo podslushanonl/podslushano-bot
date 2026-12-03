@@ -8,7 +8,7 @@
 from aiogram import F, Router
 from aiogram.enums import ChatType
 from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
+from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message, WebAppInfo
 
 import config
 from keyboards.menus import BTN_MENU, main_menu
@@ -18,7 +18,7 @@ router.message.filter(F.chat.type == ChatType.PRIVATE)
 
 CARD_TEXT = (
     "<b>podslushano.nl</b> · жизнь в Нидерландах в одном месте\n\n"
-    "Выберите раздел или просто напишите вопрос: BSN, DigiD, налоги, жильё, врачи. Отвечу по делу."
+    "<b>Открыть приложение</b> — события, места, знакомства и ваши планы.\n\nИли выберите инструмент бота ниже: письмо, документы, специалисты и другие задачи."
 )
 SECTION_TEXT = {
     "services": "<b>🛠 Сервисы</b>\n\nРазберу письмо по фото и посчитаю зарплату на руки.",
@@ -51,6 +51,7 @@ def card_kb(section: str = "main") -> InlineKeyboardMarkup:
                  InlineKeyboardButton(text="📄 Условия", url=config.terms_url())]]
         return InlineKeyboardMarkup(inline_keyboard=rows + [back])
     return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="Открыть приложение · podslushano.nl", web_app=WebAppInfo(url=config.TELEGRAM_APP_URL))],
         [_b("🔍 Найти специалиста", "m:go:contacts"), _b("📅 Афиша", "m:go:events")],
         [_b("📋 Объявления", "m:go:board"), _b("📚 Жизнь в Нидерландах", "m:go:guide")],
         [_b("✍️ Предложка", "m:go:submit"), _b("🚆 Поезда NS", "m:go:trains")],

@@ -34,6 +34,7 @@ WP_VERIFY_SSL: bool = os.getenv("WP_VERIFY_SSL", "1").strip().lower() not in (
 )
 # Ссылка на бота (для кнопки «Вернуться в Telegram» на странице оплаты)
 BOT_URL: str = os.getenv("BOT_URL", "https://t.me/podslushano_nl_bot")
+TELEGRAM_APP_URL: str = os.getenv("TELEGRAM_APP_URL", "https://worker-production-ad76.up.railway.app/tg/")
 # Публичная ссылка на логотип (показывается на странице оплаты). Пусто = без лого.
 LOGO_URL: str = os.getenv("LOGO_URL", "")
 

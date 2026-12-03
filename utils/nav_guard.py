@@ -11,7 +11,7 @@ from aiogram.types import Message
 from keyboards.menus import menu_texts
 
 NAV_COMMANDS = (
-    "/start", "/menu", "/help", "/cancel",
+    "/start", "/menu", "/help", "/cancel", "/app",
     "/planner", "/planner_post", "/planner_link", "/task", "/idea", "/direction",
 )
 
