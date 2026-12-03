@@ -20,3 +20,7 @@ body.phone-preview .tabs{max-width:390px}body.phone-preview .sheet{padding:24px;
 
 body.phone-preview .app{width:var(--preview-width,390px);max-width:100%}body.phone-preview .tabs{max-width:var(--preview-width,390px)}body.phone-preview .overlay{max-width:var(--preview-width,390px);align-items:end;padding:var(--top-inset) 0 0}body.phone-preview .sheet{border-radius:26px 26px 0 0}
 @container app (max-width:370px){.top{padding-inline:12px}.brand .wordmark{font-size:14px}.brand img{width:29px;height:29px}.location{max-width:91px;padding-inline:8px}.round{height:33px;width:33px}.top-actions{gap:4px}.brand{gap:5px}.home-paths b{font-size:14px}}
+
+/* Content and navigation have distinct viewport regions: no text behind the dock. */
+body{height:100dvh;overflow:hidden}.app{height:calc(100dvh - var(--dock-height) - var(--bottom-inset));min-height:0;display:flex;flex-direction:column;overflow:hidden}.top,#launchbar{flex-shrink:0}main{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding-bottom:36px;scroll-padding-bottom:28px}.tabs{height:calc(var(--dock-height) + var(--bottom-inset))}body:has(#tabs[hidden]) .app,body.keyboard .app{height:100dvh}
+@container app (max-width:700px){main{padding-bottom:32px}.page-head{margin-top:9px}.home-paths button{min-height:126px;padding:16px}.home-paths svg{margin-bottom:4px}.section{margin-top:26px}}
