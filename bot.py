@@ -118,6 +118,8 @@ async def main() -> None:
     install_editorial_overrides()
     bot = Bot(token=config.BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
     dp = Dispatcher()
+    from utils.tg_portal import router as telegram_portal_router
+    dp.include_router(telegram_portal_router)
     # Уведомления админам — в группу-инбокс с темами (если подключена командой /inbox)
     inbox.install(bot, dp)
     # Кнопки меню и /start, /menu, /help, /cancel всегда прерывают незаконченную анкету
@@ -199,6 +201,8 @@ async def main() -> None:
 
     try:
         await ad_season_campaign_runtime.start_webserver_with_ads_campaign(bot)
+        from utils.tg_portal import configure_menu
+        await configure_menu(bot)
     except Exception as e:
         logging.warning("Веб-сервер не запустился: %s", e)
     asyncio.create_task(publish_startup_batch(bot))

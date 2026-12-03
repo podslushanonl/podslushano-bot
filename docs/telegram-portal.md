@@ -1,0 +1,50 @@
+# Telegram portal: initial working release
+
+Open: `https://t.me/podslushano_nl_bot?start=portal`, then **Открыть приложение**; or use the private bot menu **Открыть портал**. `/app` also opens the launch button. Web view: `https://worker-production-ad76.up.railway.app/tg/`.
+
+The existing bot and PostgreSQL host an independent buildless Telegram Mini App. Existing native app, WordPress, Mollie, subscriptions and publishing credentials remain compatible. The new portal does not send invitations, broadcasts or unsolicited match notifications.
+
+## Delivered behavior
+
+- Five sections: Today, country resources, nearby places, people and account.
+- Existing automatic event and specialist catalogs, editorial event/job content through a bounded cached server proxy.
+- Places from the repository's Wikidata catalog. Only images with checked Commons attribution appear; `photos.json` includes creator, license and original file page. Image framing is presentation only.
+- Telegram HMAC initData verification, maximum age one hour, duplicate-field rejection, constant-time hash comparison, opaque revocable seven-day sessions. Bot token is never returned to a client or persisted in assets. No email or phone number is requested.
+- Account and optional discoverable profile are separate. Profiles include an optional server-reencoded JPEG photo with metadata removed, alias, self-declared adult age, interests, goal, gender/preference, age range and pause control. All discovery filters apply reciprocally.
+- Real likes and mutual matches. An empty discovery pool remains empty; no artificial people or generated replies.
+- A separate anonymous text queue by topic. Both participants confirm before sending. Anonymous API output has no peer account ID, Telegram ID, name, profile, contact or photo. Only message ownership booleans are returned.
+- One active anonymous conversation per account, database-wide transaction locking in PostgreSQL, queue expiry after 90 seconds without heartbeat, five-minute expiry of unaccepted pairings. Requests use opaque conversation/profile IDs and verify account ownership on every read/write.
+- Idempotent message sends, closing, directional blocking that excludes both directions in matching, reports with the last 20 messages, a moderator panel for configured ADMIN_IDS, seven-day ban control in the panel and 0–3650 day bans in the API.
+- Server-side bookmarks, profile deletion, account deletion and ban-preserving keyed digests to prevent deletion from bypassing moderation.
+
+## Scope of this first release
+
+Friend/company mode searches profiles by friendship goals. Public group invitations and a separate RSVP system are not yet included. Country guides, housing and offers currently provide useful external resources; marketplace links to the project's existing app. There is no new paid subscription, checkout, group-chat implementation or identity-document verification. Adult access is explicit self-declaration and must not be presented as verified age.
+
+The Telegram menu is configured at startup after the web server initializes successfully. `GET /api/tg/status` checks the new tables and exposes `menu_ready` after Telegram acknowledges the button. Enabling a Main Mini App profile shortcut through BotFather is a separate optional setting, not required for the verified menu and `/start portal` launch.
+
+## Isolation and retention
+
+New tables use the `tgportal_` prefix and a separate SQLAlchemy metadata collection. Startup only creates those tables; it performs no alteration or destructive migration of existing tables. The server process uses the existing session factory and database engine.
+
+A PostgreSQL transaction advisory lock serializes mutations across processes. SQLite additionally uses a process lock for isolated tests. Reads and writes require a revocable portal session; moderator actions additionally require configured Telegram admin identity. Cookie sessions are HttpOnly, SameSite=Lax and Secure behind HTTPS. Client requests use the same origin. Static responses set CSP, no-sniff and referrer controls; private API responses use no-store.
+
+Retention runs once a minute: expired queue entries and sessions are removed; closed anonymous chat messages older than 24 hours are removed; all messages and moderation evidence expire after 30 days. Report evidence has its own retention because it may need review after a chat closes. Closed conversation metadata remains without message text. Deleting an account removes its profile, saved items, sessions and messages in its conversations, closes them and removes its original Telegram identity from its account record. Existing report evidence remains for its documented maximum retention. Active ban digests remain until the restriction expires.
+
+No end-to-end encryption or untraceability to the service operator is claimed. Users see these boundaries before anonymous chat and in **Правила и данные**.
+
+## Checks
+
+`python -m unittest discover -s tests -p test_tg_portal.py -q`
+
+The suite uses signed test initData, a local database and test HTTP requests. It checks forged/stale/future/duplicate auth fields; profile boundaries and preference filtering; reciprocal likes; foreign conversation access; consent before messages; private anonymous DTOs; concurrent matchmaking; stale/cancelled queues; retry idempotency; blocking/rematching; real report review and bans; photo reencoding/auth; account deletion and session invalidation; bookmark ownership; static routes and acknowledged menu configuration. No test profile or message is created in production.
+
+`node --check static/tg-portal/app.js` checks client syntax. An additional local DOM run covers navigation, guest login boundaries, age confirmation transitions, forms, genuine empty discovery and safe rendering of untrusted event titles/keys. Native Telegram/iPhone rendering still requires a client-device check after deployment.
+
+## Primary references checked 3 December 2026
+
+- https://core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app
+- https://core.telegram.org/bots/api#setchatmenubutton
+- https://core.telegram.org/bots/widgets
+
+This implementation is a Mini App. Production widgets presently work only in private bot chats and do not replace the portal or text-message interface.
