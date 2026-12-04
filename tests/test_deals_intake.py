@@ -9,7 +9,7 @@ import types
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 from zoneinfo import ZoneInfo
 
 from aiohttp import web
@@ -290,6 +290,46 @@ class DealsIntakeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.correct(payload)).status, 409)
         self.bot.edit_message_reply_markup.assert_not_awaited()
 
+
+    async def rich_photo(self, payload):
+        body = json.dumps(payload).encode()
+        path = self.intake.BASE + "/rich-photo"
+        return await self.client.post(path, data=body, headers=self.headers("POST", path, body))
+
+    async def test_rich_photo_requires_confirmed_receipts_and_allows_full_text(self):
+        payload = json.loads(json.dumps(self.batch))
+        payload["posts"][0].update(html="Full story. " * 180, photo_url="https://example.com/photo.jpg")
+        payload["dry_run"] = True
+        self.assertEqual((await self.rich_photo(payload)).status, 409)
+        await self.post()
+        self.assertEqual((await (await self.rich_photo(payload)).json())["state"], "validated_not_edited")
+        payload["remove_duplicate_id"] = payload["posts"][0]["id"] + "-unknown"
+        self.assertEqual((await self.rich_photo(payload)).status, 409)
+        self.bot.delete_message.assert_not_awaited()
+
+    async def test_rich_photo_does_not_delete_duplicate_until_media_acknowledged(self):
+        await self.post()
+        payload = json.loads(json.dumps(self.batch))
+        payload["posts"][0]["photo_url"] = "https://example.com/photo.jpg"
+        duplicate = payload["posts"][0]["id"] + "-photo"
+        await self.editorial._meta_set(self.editorial.receipt_prefix(self.cid) + duplicate, "claimed:x")
+        await self.editorial.record_sent(duplicate, "digest", 102, self.cid)
+        payload["remove_duplicate_id"] = duplicate
+        self.bot.token = "test-token"
+        response = MagicMock()
+        response.json = AsyncMock(return_value={"ok": False, "description": "rejected"})
+        session = MagicMock()
+        session.post.return_value.__aenter__ = AsyncMock(return_value=response)
+        factory = MagicMock()
+        factory.return_value.__aenter__ = AsyncMock(return_value=session)
+        with patch.object(self.intake, "ClientSession", factory):
+            self.assertEqual((await self.rich_photo(payload)).status, 502)
+            self.bot.delete_message.assert_not_awaited()
+            response.json.return_value = {"ok": True, "result": {"rich_message": {"blocks": [{}]}}}
+            result = await (await self.rich_photo(payload)).json()
+            self.assertTrue(result["duplicate_removed"])
+            self.assertEqual(result["message_id"], 101)
+            self.bot.delete_message.assert_awaited_once_with(chat_id=int(self.cid), message_id=102)
 
     async def test_pin_only_confirmed_post_in_configured_channel(self):
         async def pin(payload):

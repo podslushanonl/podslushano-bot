@@ -6,6 +6,7 @@ It expires at the configured pilot boundary. Payment routes are not involved.
 """
 import asyncio
 import hashlib
+import html
 import json
 import logging
 import os
@@ -15,6 +16,7 @@ from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
 from aiohttp import web
+from aiohttp import ClientSession, ClientTimeout
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from cryptography.exceptions import InvalidSignature
@@ -253,11 +255,98 @@ async def pin_post(request):
         return web.json_response({"ok": True, **receipt, "state": "pinned"})
 
 
+async def edit_rich_photo(request):
+    """Combine a confirmed editorial post with a photo without truncating text.
+
+    No arbitrary message IDs or Bot API methods are accepted. Optional duplicate
+    removal happens only after Telegram acknowledges the replacement content.
+    """
+    body = bytearray()
+    async for chunk in request.content.iter_chunked(4096):
+        body.extend(chunk)
+        if len(body) > MAX_BYTES:
+            raise web.HTTPRequestEntityTooLarge(max_size=MAX_BYTES, actual_size=len(body))
+    body = bytes(body)
+    authorize(request, body)
+    try:
+        payload = json.loads(body)
+        post = payload["posts"][0]
+        if len(payload["posts"]) != 1:
+            raise ValueError()
+        # Validate text, HTTPS media, dates and keyboard independently of the
+        # legacy sendPhoto caption limit; this route sends a rich message.
+        photo = post["photo_url"]
+        from urllib.parse import urlsplit
+        url = urlsplit(photo)
+        if (url.scheme != "https" or not url.hostname or url.username or url.password
+                or url.port not in (None, 443) or len(photo) > 2000):
+            raise ValueError()
+        plain = {**post}
+        plain.pop("photo_url")
+        parse_batch(json.dumps({**payload, "posts": [plain]}))
+        validate_current(payload)
+        duplicate = payload.get("remove_duplicate_id")
+        if duplicate is not None and (not isinstance(duplicate, str)
+                or duplicate == post["id"] or not duplicate.startswith(datetime.now(TZ).date().isoformat() + "-")
+                or not re.fullmatch(r"[a-z0-9_-]{3,64}", duplicate)):
+            raise ValueError()
+        if not isinstance(payload.get("dry_run", False), bool):
+            raise ValueError()
+    except (ValueError, TypeError, KeyError, IndexError, UnicodeError):
+        return web.json_response({"ok": False, "error": "invalid photo correction"}, status=400)
+    try:
+        target = await target_status(request.app["bot"], payload)
+    except Exception:
+        return web.json_response({"ok": False, "error": "target preflight unavailable"}, status=503)
+    async with PUBLISH_LOCK:
+        confirmed = {}
+        for pid in [post["id"]] + ([duplicate] if duplicate else []):
+            found = [r for r in await read_receipts(pid, target["chat_id"])
+                     if r["id"] == pid and r["state"] == "sent"]
+            if not found:
+                return web.json_response({"ok": False, "error": "confirmed post receipt required"}, status=409)
+            confirmed[pid] = found[0]["message_id"]
+        if payload.get("dry_run"):
+            return web.json_response({"ok": True, "state": "validated_not_edited"})
+        # Call the documented Bot API directly because installed SDK releases
+        # may predate InputRichMessage. Never export the bot token.
+        rich_html = '<img src="' + html.escape(photo, quote=True) + '"/>\n'
+        rich_html += "\n".join("<p>" + p.replace("\n", "<br>") + "</p>"
+                               if not p.startswith("<blockquote") else p
+                               for p in post["html"].split("\n\n"))
+        data = {"chat_id": int(target["chat_id"]), "message_id": confirmed[post["id"]],
+                "rich_message": {"html": rich_html},
+                "reply_markup": {"inline_keyboard": [[{"text": b["label"], "url": b["url"]}]
+                                                      for b in post["buttons"]]}}
+        try:
+            async with ClientSession(timeout=ClientTimeout(total=90)) as session:
+                async with session.post("https://api.telegram.org/bot" + request.app["bot"].token
+                                        + "/editMessageText", json=data) as response:
+                    result = await response.json()
+            if not result.get("ok") or not result.get("result", {}).get("rich_message"):
+                return web.json_response({"ok": False, "state": "rich_edit_rejected",
+                    "description": str(result.get("description", "rich message acknowledgement missing"))[:250]}, status=502)
+        except Exception:
+            return web.json_response({"ok": False, "state": "rich_edit_unconfirmed"}, status=502)
+        removed = False
+        if duplicate:
+            try:
+                removed = bool(await request.app["bot"].delete_message(
+                    chat_id=int(target["chat_id"]), message_id=confirmed[duplicate]))
+            except TelegramBadRequest as exc:
+                removed = "message to delete not found" in exc.message.lower()
+            except Exception:
+                pass
+        return web.json_response({"ok": True, "state": "rich_photo_updated",
+            "message_id": confirmed[post["id"]], "duplicate_removed": removed})
+
+
 def install_routes(app):
     app[TASKS] = set()
     app.router.add_get(BASE + "/status", status)
     app.router.add_post(BASE, ingest)
     app.router.add_post(BASE + "/buttons", edit_buttons)
     app.router.add_post(BASE + "/pin", pin_post)
+    app.router.add_post(BASE + "/rich-photo", edit_rich_photo)
     app.on_shutdown.append(cleanup)
 
