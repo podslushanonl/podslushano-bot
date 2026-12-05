@@ -354,6 +354,26 @@ class DealsIntakeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await pin(payload)).status, 409)
         self.bot.pin_chat_message.assert_awaited_once()
 
+    async def test_full_rich_post_is_sent_once_and_receipted(self):
+        self.batch["posts"][0]["rich_html"] = "<p>Detailed story</p>" * 240
+        self.bot.token = "test-token"
+        response = MagicMock()
+        response.json = AsyncMock(return_value={"ok": True, "result": {
+            "message_id": 303, "rich_message": {"blocks": [{}]}}})
+        session = MagicMock()
+        session.post.return_value.__aenter__ = AsyncMock(return_value=response)
+        factory = MagicMock()
+        factory.return_value.__aenter__ = AsyncMock(return_value=session)
+        with patch.object(self.editorial, "ClientSession", factory):
+            self.assertEqual((await (await self.post()).json())["sent"], 1)
+            self.assertEqual((await (await self.post()).json())["skipped"], 1)
+            session.post.assert_called_once()
+            sent = session.post.call_args.kwargs["json"]
+            self.assertEqual(sent["chat_id"], int(self.cid))
+            self.assertEqual(sent["rich_message"]["html"], self.batch["posts"][0]["rich_html"])
+            self.assertEqual((await self.editorial.read_receipts(self.batch["posts"][0]["id"], self.cid))[0]["message_id"], 303)
+        self.bot.send_message.assert_not_awaited()
+
 
 if __name__ == "__main__":
     unittest.main()

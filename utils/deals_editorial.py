@@ -11,6 +11,8 @@ import os
 import re
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
+from types import SimpleNamespace
+from aiohttp import ClientSession, ClientTimeout
 
 from aiogram import F, Router
 from aiogram.exceptions import TelegramRetryAfter, TelegramBadRequest
@@ -58,6 +60,10 @@ def parse_batch(raw):
         ids.add(p["id"])
         if not isinstance(p.get("html"), str) or not 1 <= len(p["html"]) <= 3800:
             raise ValueError("invalid text")
+        if "rich_html" in p:
+            if (not isinstance(p["rich_html"], str) or not 1 <= len(p["rich_html"]) <= 16000
+                    or "photo_url" in p):
+                raise ValueError("invalid rich text")
         if not isinstance(p.get("buttons"), list) or not 1 <= len(p["buttons"]) <= 4:
             raise ValueError("invalid buttons")
         for button in p["buttons"]:
@@ -128,6 +134,28 @@ async def deliver(bot, cid, post, silent):
     ])
     for attempt in range(3):
         try:
+            if post.get("rich_html"):
+                # Rich messages retain long explainers and native tables in one
+                # publication. Use the API directly for older installed SDKs.
+                async with ClientSession(timeout=ClientTimeout(total=90)) as session:
+                    async with session.post("https://api.telegram.org/bot" + bot.token + "/sendRichMessage",
+                            json={"chat_id": int(cid), "rich_message": {"html": post["rich_html"]},
+                                  "reply_markup": markup.model_dump(exclude_none=True),
+                                  "disable_notification": silent}) as response:
+                        result = await response.json()
+                if not result.get("ok"):
+                    if result.get("error_code") == 429:
+                        delay = result.get("parameters", {}).get("retry_after", 60)
+                        if attempt < 2 and delay <= 30:
+                            await asyncio.sleep(delay + 1)
+                            continue
+                    # A definitive API rejection can release the publication
+                    # claim; timeouts keep it for manual receipt reconciliation.
+                    raise TelegramBadRequest(method=None, message=str(result.get("description", "rich message rejected")))
+                sent = result.get("result", {})
+                if not isinstance(sent.get("message_id"), int) or not sent.get("rich_message"):
+                    raise RuntimeError("rich message acknowledgement missing")
+                return SimpleNamespace(message_id=sent["message_id"])
             if post.get("photo_url"):
                 return await bot.send_photo(int(cid), photo=post["photo_url"],
                     caption=post["html"], parse_mode="HTML", reply_markup=markup,
