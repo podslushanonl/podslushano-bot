@@ -3,6 +3,8 @@ No payment changes, separate bot, new server or public storage of editorial copy
 """
 from __future__ import annotations
 import asyncio
+import base64
+import binascii
 import hashlib
 import io
 import json
@@ -12,7 +14,7 @@ import re
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 from types import SimpleNamespace
-from aiohttp import ClientSession, ClientTimeout
+from aiohttp import ClientSession, ClientTimeout, FormData
 
 from aiogram import F, Router
 from aiogram.exceptions import TelegramRetryAfter, TelegramBadRequest
@@ -27,7 +29,7 @@ from utils.site_api import _meta_set
 log = logging.getLogger(__name__)
 router = Router(name="deals_editorial")
 _lock = asyncio.Lock()
-MAX_BYTES = 65000
+MAX_BYTES = 950000
 MAX_POSTS = 15
 
 async def authorized_channels():
@@ -64,6 +66,27 @@ def parse_batch(raw):
             if (not isinstance(p["rich_html"], str) or not 1 <= len(p["rich_html"]) <= 16000
                     or "photo_url" in p):
                 raise ValueError("invalid rich text")
+        media = p.get("rich_media")
+        if media is not None:
+            if not p.get("rich_html") or not isinstance(media, list) or not 1 <= len(media) <= 10:
+                raise ValueError("invalid rich media")
+            seen_media = set()
+            for item in media:
+                if (not isinstance(item, dict)
+                        or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", str(item.get("id", "")))
+                        or item["id"] in seen_media
+                        or item.get("mime_type") not in {"image/jpeg", "image/png", "image/webp"}
+                        or not isinstance(item.get("base64"), str)):
+                    raise ValueError("invalid rich media item")
+                seen_media.add(item["id"])
+                try:
+                    data = base64.b64decode(item["base64"], validate=True)
+                except (ValueError, binascii.Error):
+                    raise ValueError("invalid rich media bytes") from None
+                if not 1 <= len(data) <= 500000:
+                    raise ValueError("invalid rich media length")
+                if "tg://photo?id=" + item["id"] not in p["rich_html"]:
+                    raise ValueError("unreferenced rich media")
         if not isinstance(p.get("buttons"), list) or not 1 <= len(p["buttons"]) <= 4:
             raise ValueError("invalid buttons")
         for button in p["buttons"]:
@@ -137,11 +160,27 @@ async def deliver(bot, cid, post, silent):
             if post.get("rich_html"):
                 # Rich messages retain long explainers and native tables in one
                 # publication. Use the API directly for older installed SDKs.
+                rich_message = {"html": post["rich_html"]}
+                payload = {"chat_id": int(cid), "rich_message": rich_message,
+                           "reply_markup": markup.model_dump(exclude_none=True),
+                           "disable_notification": silent}
+                request_data = {"json": payload}
+                if post.get("rich_media"):
+                    rich_message["media"] = [
+                        {"id": item["id"], "media": {"type": "photo", "media": "attach://" + item["id"]}}
+                        for item in post["rich_media"]
+                    ]
+                    form = FormData()
+                    for name, value in payload.items():
+                        form.add_field(name, json.dumps(value, ensure_ascii=False))
+                    for item in post["rich_media"]:
+                        suffix = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}[item["mime_type"]]
+                        form.add_field(item["id"], base64.b64decode(item["base64"], validate=True),
+                                       filename=item["id"] + suffix, content_type=item["mime_type"])
+                    request_data = {"data": form}
                 async with ClientSession(timeout=ClientTimeout(total=90)) as session:
                     async with session.post("https://api.telegram.org/bot" + bot.token + "/sendRichMessage",
-                            json={"chat_id": int(cid), "rich_message": {"html": post["rich_html"]},
-                                  "reply_markup": markup.model_dump(exclude_none=True),
-                                  "disable_notification": silent}) as response:
+                                            **request_data) as response:
                         result = await response.json()
                 if not result.get("ok"):
                     if result.get("error_code") == 429:
