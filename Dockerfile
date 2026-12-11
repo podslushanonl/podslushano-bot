@@ -1,5 +1,5 @@
 # Образ для телеграм-бота Подслушано.nl
-FROM python:3.11-slim
+FROM mirror.gcr.io/library/python:3.11-slim
 
 # Не пишем .pyc и не буферизуем вывод (логи видны сразу)
 ENV PYTHONDONTWRITEBYTECODE=1 \
