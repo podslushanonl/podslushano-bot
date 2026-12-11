@@ -22,6 +22,7 @@ from handlers import (
 )
 from handlers import anonymous_replies
 from handlers import editorial_planner
+from utils import team_chat_log  # журнал рабочих чатов команды (TEAM_LOG_CHAT_IDS)
 from utils.editorial_planner import planner_reminder_loop
 import ad_campaign_guide_runtime  # noqa: F401 — связывает €299 с Contact Guide Premium
 import ad_ads_cleanup_runtime  # noqa: F401 — облегчённая /ads + welcome e-mail после подписки
@@ -120,6 +121,8 @@ async def main() -> None:
     install_editorial_overrides()
     bot = Bot(token=config.BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
     dp = Dispatcher()
+    # Журнал рабочих чатов — первым: только читает и всегда передаёт сообщение дальше
+    team_chat_log.install(dp)
     from utils.tg_portal import router as telegram_portal_router
     dp.include_router(telegram_portal_router)
     # Уведомления админам — в группу-инбокс с темами (если подключена командой /inbox)
