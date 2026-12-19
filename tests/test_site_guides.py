@@ -196,5 +196,87 @@ class RunTests(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(await site_guides.next_job(now))
 
 
+
+class ManualGuideTests(RunTests):
+    """/guide_write <тема>: справка только по команде админа, автоматика выключена."""
+
+    def msg(self, args):
+        return SimpleNamespace(bot=self.bot, chat=SimpleNamespace(id=111), answer=AsyncMock()), \
+            SimpleNamespace(args=args)
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.create = patch.object(site_guides.wp, "create_post",
+                                   AsyncMock(return_value=({"id": 55, "link": "https://site/sprav"}, "")))
+        self.update = patch.object(site_guides.wp, "update_post", AsyncMock(return_value=({"id": 55}, "")))
+        for p in (self.create, self.update,
+                  patch.object(site_guides.wp, "wp_enabled", return_value=True),
+                  patch.object(site_guides, "ai_enabled", return_value=True)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    async def run_command(self, args):
+        message, command = self.msg(args)
+        tasks = []
+        with patch.object(site_guides.asyncio, "create_task", side_effect=lambda c: tasks.append(c)):
+            await site_guides.guide_write(message, command)
+        for c in tasks:
+            await c
+        return message
+
+    def test_automatic_guides_off_by_default(self):
+        # Отдельный процесс без этих переменных: перезагрузка config здесь сбила бы другие тесты
+        import os
+        import subprocess
+        import sys
+        env = {k: v for k, v in os.environ.items()
+               if k not in ("SITE_GUIDES_ENABLED", "GOOD_NEWS_ENABLED", "TG_CATALOG_TRANSLATE")}
+        env.setdefault("BOT_TOKEN", "123456:test")
+        out = subprocess.run(
+            [sys.executable, "-c", "import config; print(config.SITE_GUIDES_ENABLED, config.GOOD_NEWS_ENABLED,"
+                                   " config.TG_CATALOG_TRANSLATE)"],
+            cwd=str(Path(__file__).resolve().parent.parent), env=env, capture_output=True, text=True, check=True)
+        self.assertEqual(out.stdout.split(), ["False", "False", "False"])
+
+    async def test_command_writes_and_publishes_topic(self):
+        topic = "Что меняется с 1 января 2027 года для жителей Нидерландов"
+        message = await self.run_command(topic)
+        site_guides.write_guide.assert_awaited_once_with(topic)
+        self.assertIn("2–5 минут", message.answer.await_args.args[0])
+        rows = await self.rows()
+        key = site_guides.topic_key(topic)
+        self.assertEqual(key, "chto-menyaetsya-s-1-yanvarya-2027-goda-dlya-zhiteley-niderlandov")
+        self.assertEqual((rows[key].status, rows[key].wp_post_id), ("published", 55))
+        self.assertIn("https://site/sprav", self.bot.send_message.await_args.args[1])  # ссылка админам
+
+    async def test_same_topic_again_updates_instead_of_duplicate(self):
+        topic = "Что меняется с 1 января 2027 года для жителей Нидерландов"
+        await self.run_command(topic)
+        await self.run_command(topic)
+        site_guides.wp.create_post.assert_awaited_once()
+        site_guides.wp.update_post.assert_awaited_once()
+
+    async def test_short_or_empty_topic_shows_help_and_spends_nothing(self):
+        for args in (None, "", "BSN"):
+            message = await self.run_command(args)
+            self.assertIn("/guide_write Что меняется", message.answer.await_args.args[0])
+        site_guides.write_guide.assert_not_awaited()
+
+    async def test_failure_is_reported(self):
+        site_guides.write_guide.return_value = None
+        message = await self.run_command("Новые правила аренды жилья с 2027 года")
+        self.assertIn("не удалось", self.bot.send_message.await_args.args[1])
+        self.assertEqual(message.answer.await_count, 1)
+
+    async def test_second_request_while_writing_is_refused(self):
+        await site_guides._MANUAL_LOCK.acquire()
+        try:
+            message = await self.run_command("Новые правила аренды жилья с 2027 года")
+        finally:
+            site_guides._MANUAL_LOCK.release()
+        self.assertIn("Уже пишу", message.answer.await_args.args[0])
+        site_guides.write_guide.assert_not_awaited()
+
+
 if __name__ == "__main__":
     unittest.main()
