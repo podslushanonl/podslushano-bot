@@ -321,9 +321,10 @@ SITE_NEWS_TRIAGE_MODEL: str = os.getenv("SITE_NEWS_TRIAGE_MODEL", "claude-haiku-
 SITE_NEWS_WRITE_MODEL: str = os.getenv("SITE_NEWS_WRITE_MODEL", "claude-sonnet-5-5")
 
 # --- Практические справки на сайт (utils/site_guides.py): «Как получить BSN» и т.п. ---
-# Бот пишет подробную справку по официальным источникам раз в SITE_GUIDES_INTERVAL секунд
-# и переписывает справки старше SITE_GUIDES_REFRESH_DAYS дней. 0 = выключить.
-SITE_GUIDES_ENABLED: bool = os.getenv("SITE_GUIDES_ENABLED", "1").strip() != "0"
+# По умолчанию справки пишутся только по команде админа /guide_write <тема> — когда есть весомый
+# повод (новые правила с 1 января и т.п.). SITE_GUIDES_ENABLED=1 включает автоматику: справка
+# раз в SITE_GUIDES_INTERVAL секунд и переписывание справок старше SITE_GUIDES_REFRESH_DAYS дней.
+SITE_GUIDES_ENABLED: bool = os.getenv("SITE_GUIDES_ENABLED", "0").strip() == "1"
 SITE_GUIDES_INTERVAL: int = max(600, _int_env("SITE_GUIDES_INTERVAL", 24 * 3600))   # одна справка в день
 SITE_GUIDES_REFRESH_DAYS: int = _int_env("SITE_GUIDES_REFRESH_DAYS", 120)
 SITE_GUIDES_MODEL: str = os.getenv("SITE_GUIDES_MODEL", "claude-sonnet-5-5")
@@ -334,10 +335,14 @@ WEEKLY_DIGEST_ENABLED: bool = os.getenv("WEEKLY_DIGEST_ENABLED", "1").strip() !=
 DAILY_DIGEST_ENABLED: bool = os.getenv("DAILY_DIGEST_ENABLED", "1").strip() != "0"
 # Сколько заголовков в «Новости дня» (цель — ровно столько; ниже 3 не публикуем). Диапазон 3–10.
 DAILY_DIGEST_MAX_ITEMS: int = min(10, max(3, _int_env("DAILY_DIGEST_MAX_ITEMS", 10)))
-# Утренние «Хорошие новости» (utils/good_news.py): черновик Алексу в 07:30, в канал не публикуется. 0 = выключить.
-GOOD_NEWS_ENABLED: bool = os.getenv("GOOD_NEWS_ENABLED", "1").strip() != "0"
+# Утренние «Хорошие новости» (utils/good_news.py): черновик админам в 07:30, в канал не публикуется.
+# Выключены по умолчанию; GOOD_NEWS_ENABLED=1 — включить.
+GOOD_NEWS_ENABLED: bool = os.getenv("GOOD_NEWS_ENABLED", "0").strip() == "1"
 # Дешёвая модель для «Хороших новостей» (отбор + текст в одном вызове).
 GOOD_NEWS_MODEL: str = os.getenv("GOOD_NEWS_MODEL", "claude-haiku-5-5")
+# Перевод афиши мини-приложения на русский через Claude (utils/tg_catalog.py), каждые 10 минут.
+# Выключен по умолчанию; TG_CATALOG_TRANSLATE=1 — включить.
+TG_CATALOG_TRANSLATE: bool = os.getenv("TG_CATALOG_TRANSLATE", "0").strip() == "1"
 # Модель для дайджестов (недельный и «Новости дня»): отбор по заголовкам, дешёвая Haiku.
 DIGEST_MODEL: str = os.getenv("DIGEST_MODEL", "claude-haiku-5-5")
 # RSS региональных вещателей и NOS для «Хороших новостей». Битая лента пропускается молча.

@@ -185,6 +185,10 @@ async def translate_pending():
 
 
 async def translation_lifecycle(app):
+    if not config.TG_CATALOG_TRANSLATE:
+        yield  # перевод выключен: афиша показывается как есть, Claude не вызывается
+        return
+
     async def loop():
         while True:
             try:

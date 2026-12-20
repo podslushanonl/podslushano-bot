@@ -78,8 +78,8 @@ class WindowTests(unittest.TestCase):
         self.assertTrue(gn.is_due(_ams(11, 59)))
         self.assertFalse(gn.is_due(_ams(12, 0)))
 
-    def test_default_toggle_is_on(self):
-        self.assertTrue(config.GOOD_NEWS_ENABLED)
+    def test_default_toggle_is_off(self):
+        self.assertFalse(config.GOOD_NEWS_ENABLED)
 
 
 class FeedSourceTests(unittest.TestCase):

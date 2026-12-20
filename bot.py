@@ -40,7 +40,7 @@ from utils.app_alerts import app_alerts_loop
 from utils.editorial_channel import editorial_channel_loop, router as editorial_router
 from utils.editorial_research_desk import router as editorial_research_router
 from utils.editorial_research_daily import editorial_research_loop
-from utils.site_guides import site_guides_loop
+from utils.site_guides import router as site_guides_router, site_guides_loop
 from utils.site_news import site_news_loop
 from utils.weekly_digest import weekly_digest_loop
 from utils.daily_digest import daily_digest_loop
@@ -160,6 +160,7 @@ async def main() -> None:
     dp.include_router(digest_router)
     dp.include_router(wp_rubrics_router)
     dp.include_router(good_news_router)
+    dp.include_router(site_guides_router)
     dp.include_router(menu.router)
     dp.include_router(start.router)
     dp.include_router(guides.router)

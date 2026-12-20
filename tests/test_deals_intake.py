@@ -248,7 +248,7 @@ class DealsIntakeTests(unittest.IsolatedAsyncioTestCase):
     async def test_wrong_date_and_oversized_body_are_not_sent(self):
         self.batch["posts"][0]["id"] = "2020-01-01-expired"
         self.assertEqual((await self.post()).status, 400)
-        response = await self.client.post(self.intake.BASE, data=b"x" * 65001)
+        response = await self.client.post(self.intake.BASE, data=b"x" * (self.intake.MAX_BYTES + 1))
         self.assertEqual(response.status, 413)
         self.bot.send_message.assert_not_awaited()
 

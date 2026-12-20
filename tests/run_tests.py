@@ -68,8 +68,10 @@ def test_import_bot() -> None:
           config.specialist_add_url().endswith("?start=selfadd"))
     from keyboards.menus import BTN_MENU, main_menu
     from handlers.menu import card_kb
-    labels = [button.text for row in main_menu().keyboard for button in row]
-    check("внизу экрана одна кнопка «☰ Меню»", labels == [BTN_MENU])
+    buttons = [button for row in main_menu().keyboard for button in row]
+    check("внизу экрана две кнопки: «Открыть приложение» и «☰ Меню»",
+          [b.text for b in buttons] == ["Открыть приложение", BTN_MENU]
+          and buttons[0].web_app is not None and buttons[1].web_app is None)
     card = [b.callback_data for row in card_kb().inline_keyboard for b in row]
     check("в карточке меню есть «Мой podslushano.nl» и поиск специалиста",
           "m:go:home" in card and "m:go:contacts" in card)

@@ -4,10 +4,14 @@
 справка длинная и полностью решает вопрос: что это, кому нужно, пошагово, документы,
 сроки и цены, частые ошибки, вопросы и ответы, официальные ссылки.
 
-Раз в SITE_GUIDES_INTERVAL секунд бот берёт следующую тему из TOPICS (когда список
-закончится — просит Claude предложить новую), пишет справку по официальным сайтам
-(веб-поиск только по госсайтам) и публикует её в рубрике «Справочник». Справки старше
-SITE_GUIDES_REFRESH_DAYS дней переписываются заново — правила и суммы меняются каждый год.
+По умолчанию справка пишется только по команде админа /guide_write <тема> — когда есть весомый
+повод (что меняется с 1 января, новые правила и т.п.). Бот пишет справку по официальным сайтам
+(веб-поиск только по госсайтам) и публикует её в рубрике «Справочник»; справка на ту же тему
+переписывается поверх прежней.
+
+Автоматика (SITE_GUIDES_ENABLED=1): раз в SITE_GUIDES_INTERVAL секунд бот берёт следующую тему из
+TOPICS (когда список закончится — просит Claude предложить новую) и переписывает справки старше
+SITE_GUIDES_REFRESH_DAYS дней.
 
 Текст приходит от Claude структурированным JSON (абзацы, шаги, чек-листы, таблицы,
 выноски «Совет»/«Важно», вопросы-ответы) и собирается в HTML с классами pg-*,
@@ -22,6 +26,10 @@ import re
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
+from aiogram import F, Router
+from aiogram.enums import ChatType
+from aiogram.filters import Command, CommandObject
+from aiogram.types import Message
 from sqlalchemy import select
 
 import config
@@ -468,3 +476,53 @@ async def site_guides_loop(bot) -> None:
             log.exception("Справки сайта: ошибка запуска: %s", e)
         # Проверяем чаще интервала: сам интервал отсчитывается от последней попытки в базе
         await asyncio.sleep(min(1800, config.SITE_GUIDES_INTERVAL))
+
+
+# --- Справка по команде админа --------------------------------------------------------------
+
+router = Router()
+ADMIN = F.from_user.id.in_(config.ADMIN_IDS)
+_MANUAL_LOCK = asyncio.Lock()
+GUIDE_HELP = (
+    "Напишите тему после команды, например:\n"
+    "<code>/guide_write Что меняется с 1 января 2027 года для жителей Нидерландов</code>\n\n"
+    "Бот напишет подробную справку по официальным сайтам и опубликует её в рубрике «Справочник» "
+    "(2–5 минут, около $0,5). Справка на ту же тему перепишется поверх прежней."
+)
+
+
+def topic_key(query: str) -> str:
+    """Ключ справки из темы: та же тема — та же справка (обновится, а не задвоится)."""
+    return make_slug(query, max_len=80)
+
+
+@router.message(Command("guide_write"), F.chat.type == ChatType.PRIVATE, ADMIN)
+async def guide_write(message: Message, command: CommandObject) -> None:
+    query = " ".join((command.args or "").split())[:300]
+    if not (wp.wp_enabled() and ai_enabled()):
+        await message.answer("Справки не настроены: нужны WP_URL, WP_USER, WP_APP_PASSWORD и ключ Claude.")
+        return
+    key = topic_key(query)
+    if len(query) < 10 or not key:
+        await message.answer(GUIDE_HELP, parse_mode="HTML")
+        return
+    if _MANUAL_LOCK.locked():
+        await message.answer("Уже пишу другую справку — дождитесь ссылки на неё и повторите.")
+        return
+    await message.answer(f"Пишу справку «{html.escape(query)}» по официальным источникам. "
+                         "Это займёт 2–5 минут — пришлю ссылку.", parse_mode="HTML")
+    asyncio.create_task(_write_on_request(message.bot, message.chat.id, key, query))
+
+
+async def _write_on_request(bot, chat_id: int, key: str, query: str) -> None:
+    async with _MANUAL_LOCK:
+        try:
+            async with get_session() as session:
+                existing = (await session.scalars(select(SiteGuide).where(SiteGuide.key == key))).first()
+            ok = await publish(bot, key, query, existing)  # при успехе админы получат ссылку
+        except Exception as e:  # noqa: BLE001
+            log.exception("Справка «%s»: ошибка: %s", query, e)
+            ok = False
+    if not ok:
+        await bot.send_message(chat_id, "⚠️ Справку написать не удалось. Попробуйте сформулировать тему "
+                                        "иначе или повторите позже.")
